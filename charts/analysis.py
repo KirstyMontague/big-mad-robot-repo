@@ -162,7 +162,7 @@ class Analysis():
         fig, ax = plt.subplots(figsize=(plot_width, 6))
         plt.subplots_adjust(wspace=0.0, hspace=0.0, bottom=0.15, top=0.97, left=0.14, right=0.97)
 
-        plots = ax.boxplot(data, medianprops=dict(color='#000000'), patch_artist=True, labels=labels)
+        plots = ax.boxplot(data, medianprops=dict(color='#555555', linewidth=2.5), patch_artist=True, labels=labels)
 
         if len(data) == 7:
             colors = ['lightgray', 'lightblue', 'lightblue', 'lightblue', 'pink', 'pink', 'pink']
@@ -179,12 +179,16 @@ class Analysis():
         ax.set_ylim(ylim[objective_index])
 
         ax.set_ylabel(query_label, color='#222222', fontsize=24)
+        ax.yaxis.grid(visible=True, alpha=0.2)
 
         ax.yaxis.set_label_coords(-0.11,0.5)
         ax.xaxis.set_label_coords(0.5,-0.09)
 
         ax.tick_params(axis='x', labelsize=22)
         ax.tick_params(axis='y', labelsize=19)
+
+        for i in range(len(labels)):
+            ax.xaxis.get_majorticklabels()[i].set_y(-0.02)
 
         return plt
 
@@ -193,7 +197,7 @@ class Analysis():
         plot_width = 6 + len(data)
 
         fig, ax = plt.subplots(figsize=(plot_width, 6))
-        plt.subplots_adjust(wspace=0.0, hspace=0.0, bottom=0.15, top=0.97, left=0.14, right=0.97)
+        plt.subplots_adjust(wspace=0.0, hspace=0.0, bottom=0.14, top=0.97, left=0.19, right=0.97)
 
         plots = ax.boxplot(data, medianprops=dict(color='#000000'), patch_artist=True, labels=labels, widths=0.45)
 
@@ -238,7 +242,7 @@ class Analysis():
 
         return plt
 
-    def drawOneGenerationCombo(self, path, filename, query_name, objective_index, parameters, runs, generation = 0):
+    def drawOneGenerationCombo(self, path, filename, query_name, objective_index, parameters, coverage_bins, qdscore_bins, runs, generation = 0, subplots = 1):
 
         objective = self.objectives.info[self.objectives.index[objective_index]]
         query = self.queries.info[query_name]
@@ -254,6 +258,8 @@ class Analysis():
             repertoire = param["repertoire"]
             if "generation" in param:
                 generation = param["generation"]
+            if "query" in param:
+                query_name = param["query"]
 
             axis = 0
             if query_name == "extrema":
@@ -288,10 +294,10 @@ class Analysis():
             except ValueError as e:
                 return
 
-            if query["name"] == "coverage":
+            if query["name"] == "coverage" and coverage_bins > 1:
                 for i in range(len(data)):
                     for j in range(len(data[i])):
-                        data[i][j] = data[i][j] * 1000000
+                        data[i][j] = data[i][j] * coverage_bins
 
             if query["name"] == "avg-quality":
                 try:
@@ -301,7 +307,7 @@ class Analysis():
                     sources.append(coverage_filename)
                 except ValueError as e:
                     return
-                data = self.calculateAvgQuality(coverage, data, 1000000)
+                data = self.calculateAvgQuality(coverage, data, coverage_bins, qdscore_bins)
 
             result.append(data)
 
@@ -319,8 +325,8 @@ class Analysis():
         else: title = query["ylabel"]+' at '+str(generation)+' generations over a mixed number of runs\n'
         title = objective["description"]+"\n"
 
-        if False:
-            plt = self.drawSubPlots(data, labels)
+        if subplots > 1:
+            plt = self.drawSubPlots(data, labels, subplots)
         elif len(labels) == 2:
             plt = self.drawPlotsTwoExperiments(data, title, labels, query_name, query["ylabel"], objective_index)
         else:
@@ -387,31 +393,42 @@ class Analysis():
         params_string = self.writeParameterString(sources, parameters, mwu_string, path+"/"+filename)
         self.saveImage(path, filename, params_string)
 
-    def drawSubPlots(self, data, labels):
+    def drawSubPlots(self, data, labels, subplots):
 
-        fig, ax = plt.subplots(figsize=(11, 6), sharey=True)
-        plt.subplots_adjust(wspace=.25, hspace=0.4, bottom=0.1, top=0.9, left=0.1, right=0.95)
+        if subplots == 2:
+            fig, ax = plt.subplots(figsize=(10, 4.5), sharey=True)
+            plt.subplots_adjust(wspace=.1, hspace=0.4, bottom=0.07, top=0.93, left=0.09, right=0.99)
+        if subplots == 4:
+            fig, ax = plt.subplots(figsize=(15, 4.5), sharey=True)
+            plt.subplots_adjust(wspace=.1, hspace=0.4, bottom=0.1, top=0.9, left=0.07, right=0.99)
 
-        ax.yaxis.grid(True)
+        # hide outer frame
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        ax.spines['bottom'].set_visible(False)
+        ax.spines['left'].set_visible(False)
+
         ax.tick_params(axis='both',
                        which='both',
                        bottom=False,
                        labelleft=False,
                        labelbottom=False,
                        left=False,
-                       grid_alpha=0.5)
+                       grid_alpha=0.2)
 
-        vertical_min = numpy.nanmin(data)
-        vertical_max = numpy.nanmax(data) + 0.1
+        if subplots == 2:
+            self.drawSubPlot(data[0:2], 1, "Training orientations", labels[0:2], subplots)
+            self.drawSubPlot(data[2:4], 2, "New orientations", labels[2:4], subplots)
+        if subplots == 4:
+            self.drawSubPlot(data[0:2], 1, "30cm arena", labels[0:2], subplots)
+            self.drawSubPlot(data[2:4], 2, "40cm arena", labels[2:4], subplots)
+            self.drawSubPlot(data[4:6], 3, "50cm arena", labels[4:6], subplots)
+            self.drawSubPlot(data[6:8], 4, "60cm arena", labels[6:8], subplots)
 
-        self.drawSubPlot(data[0:3], 1, "Plot 1\n", labels[0:3], vertical_min, vertical_max)
-        self.drawSubPlot(data[3:6], 2, "Plot 2\n", labels[3:6], vertical_min, vertical_max)
-        self.drawSubPlot(data[6:9], 3, "Plot 3\n", labels[6:9], vertical_min, vertical_max)
+    def drawSubPlot(self, data, index, title, labels, subplots):
 
-    def drawSubPlot(self, data, index, title, labels, vertical_min, vertical_max):
-
-        ax = plt.subplot(1, 3, index, frameon=False)
-        plots = ax.boxplot(data, medianprops=dict(color='#000000'), patch_artist=True, labels=labels, widths=0.8)
+        ax = plt.subplot(1, subplots, index, frameon=True)
+        plots = ax.boxplot(data, medianprops=dict(color='#000000'), patch_artist=True, labels=labels, widths=0.6)
 
         if index == 1:
             ax.tick_params(
@@ -419,7 +436,10 @@ class Analysis():
                 which='both',
                 labelsize=13)
             ax.set_ylabel("Best fitness", color='#222222', fontsize=18, rotation='vertical')
-            ax.yaxis.set_label_coords(-0.2,0.5)
+            if subplots == 2:
+                ax.yaxis.set_label_coords(-0.14,0.5)
+            if subplots == 4:
+                ax.yaxis.set_label_coords(-0.23,0.5)
 
         else:
             ax.tick_params(
@@ -431,15 +451,19 @@ class Analysis():
         for patch in plots['boxes']:
             patch.set_facecolor('lightblue')
 
-        ax.set_title(title,fontsize=18)
-        ax.title.set_position([0.5,1.0])
+        ax.set_title(title,fontsize=16)
+        ax.title.set_position([0.5,1.05])
 
-        ax.set_ylim([0, vertical_max])
+        if subplots == 2:
+            ax.set_ylim([0.0, 3.0])
+        if subplots == 4:
+            ax.set_ylim([-0.01, 2.2])
 
+        ax.yaxis.grid(visible=True, alpha=0.2)
         ax.tick_params(axis='x', labelsize=13)
         ax.xaxis.set_label_coords(0.5,0.09)
 
-    def drawEvolution(self, experiment, algorithm, query, objective, repertoire, file_index, runs, min_gen, max_gen, increment, x_axis_increment):
+    def drawEvolution(self, experiment, algorithm, query, objective, repertoire, file_index, runs, coverage_bins, qdscore_bins, min_gen, max_gen, increment, x_axis_increment):
 
         objective = self.objectives.info[objective]
 
@@ -453,10 +477,10 @@ class Analysis():
 
         data = data[0][int(min_gen/increment):int(max_gen/increment)+1]
 
-        if query["name"] == "coverage":
+        if query["name"] == "coverage" and coverage_bins > 1:
             for i in range(len(data)):
                 for j in range(len(data[i])):
-                    data[i][j] *= 1000000
+                    data[i][j] *= coverage_bins
 
         if query["name"] == "avg-quality":
             try:
@@ -465,7 +489,7 @@ class Analysis():
                 coverage = coverage[0][int(min_gen/increment):int(max_gen/increment)+1]
             except ValueError as e:
                 return
-            data = self.calculateAvgQuality(coverage, data, 1000000)
+            data = self.calculateAvgQuality(coverage, data, coverage_bins, qdscore_bins)
 
         labels = []
         for i in range(len(data)):
@@ -519,7 +543,7 @@ class Analysis():
             vals[2].append(max(d))
         return vals
 
-    def drawLineGraph(self, title, experiment, objective, algorithm, repertoire, query, generations, file_index, max_bins, ylim, runs):
+    def drawLineGraph(self, title, experiment, objective, algorithm, repertoire, query, generations, file_index, coverage_bins, qdscore_bins, ylim, runs):
 
         query = self.queries.info[query]
         objective = self.objectives.info[objective]
@@ -535,10 +559,10 @@ class Analysis():
         except ValueError as e:
             return
 
-        if query["name"] == "coverage":
+        if query["name"] == "coverage" and coverage_bins > 1:
             for i in range(len(data)):
                 for j in range(len(data[i])):
-                    data[i][j] *= max_bins
+                    data[i][j] *= coverage_bins
 
         if query["name"] == "avg-quality":
             try:
@@ -547,7 +571,7 @@ class Analysis():
                 coverage = coverage[0]
             except ValueError as e:
                 return
-            data = self.calculateAvgQuality(coverage, data, max_bins)
+            data = self.calculateAvgQuality(coverage, data, coverage_bins, qdscore_bins)
 
         xlabel = "Generations"
 
@@ -582,12 +606,28 @@ class Analysis():
 
         ax.set_ylim(ylim)
 
-        path = "./evolution-line-charts/straight-to-foraging/"+repertoire+"-2000gen"
-        filename = query["name"]+".png"
+        path = "./evolution-line-charts/straight-to-foraging/"+experiment
+        filename = query["name"]+"-"+str(generations)+".png"
+
+        notes = ""
+        notes += "Experiment: "+experiment+"\n"
+        notes += "Algorithm: "+algorithm["name"]+"\n"
+        notes += "Query: "+query["name"]+"\n"
+        notes += "Objective: "+objective["name"]+"\n"
+        notes += "Repertoire: "+repertoire+"\n"
+        notes += "Generations: "+str(generations)+"\n"
+        notes += "CSV: "+str(file_index)+"\n"
+        notes += "Coverage bins: "+str(coverage_bins)+"\n"
+        notes += "QD score bins: "+str(qdscore_bins)+"\n"
+        notes += "Runs: "+str(runs)+"\n"
+        notes += "------\n"
+        notes += "Reading from: "+input_file+"\n"
+        notes += "Output file: "+path+"/"+filename+"\n"
+        notes += "------\n\n\n"
 
         print("Output file: "+path+"/"+filename)
 
-        self.saveImage(path, filename)
+        self.saveImage(path, filename, notes)
 
     def getCsvPath(self, algorithm, experiment, objective, repertoire, subdirectory = ""):
 
@@ -633,12 +673,12 @@ class Analysis():
                 generation = 2200
         return generation
 
-    def calculateAvgQuality(self, coverage, qdscore, max_bins):
+    def calculateAvgQuality(self, coverage, qdscore, coverage_bins, qdscore_bins):
 
         for i in range(len(qdscore)):
             for j in range(len(qdscore[i])):
-                coverage[i][j] *= max_bins
-                avg_quality = qdscore[i][j] * max_bins
+                coverage[i][j] *= coverage_bins
+                avg_quality = qdscore[i][j] * qdscore_bins
                 avg_quality /= float(coverage[i][j])
                 qdscore[i][j] = avg_quality
 
@@ -669,12 +709,11 @@ class Analysis():
 
     def saveImage(self, path, filename, string = ""):
 
-        # plt.savefig(path+"/"+filename)
-
         # if string != "":
             # print("saving notes")
             # print(string)
             # with open(path+"/notes.txt", "a") as f:
                 # f.write(string)
 
+        # plt.savefig(path+"/"+filename)
         plt.show()

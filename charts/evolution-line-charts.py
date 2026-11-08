@@ -49,12 +49,24 @@ y = {
         "qd-scores" : [0.0,0.010],
         "avg-quality" : [0.0,1.2],
         "coverage" : [0.0,10000],
+        # median-repertoire comms 150 1000 gen
+        "best"     : [0.0,3],
+        "coverage" : [0.0,2000.0],
+        "qd-scores" : [0.0,0.003],
+        "avg-quality" : [0.0,2.0],
+        # median-repertoire comms 150 2000 gen
+        "best"     : [0.0,3],
+        "coverage" : [0.0,3000.0],
+        "qd-scores" : [0.0,0.1],
+        "avg-quality" : [0.0,2.1],
     },
 }
 
 
-def drawLineGraph(experiment, objective, algorithm, repertoire, query, generations, csv, max_bins, runs):
+def drawLineGraph(experiment, objective, algorithm, repertoire, query, generations, csv, coverage_bins, qdscore_bins, runs):
     title = analyse.objectives.info[objective]["description"]+" ("+algorithm.upper()+")"
+    coverage_bins *= coverage_bins * coverage_bins
+    qdscore_bins *= qdscore_bins * qdscore_bins
     analyse.drawLineGraph(title,
                           experiment,
                           objective,
@@ -63,23 +75,30 @@ def drawLineGraph(experiment, objective, algorithm, repertoire, query, generatio
                           query,
                           generations,
                           csv,
-                          max_bins,
+                          coverage_bins,
+                          qdscore_bins,
                           y[objective][query],
                           runs)
 
-experiment = "heterogeneous"
+experiment = "fitness-from-median-comms-150"
 algorithm = "qdpy"
-query = "avg-quality"
+query_index = 0
 
 objective = "foraging"
 repertoire = "baseline"
 generations = 1000
 csv = 1000
-max_bins = 100*100*100
-
 runs = 30
 
+coverage_bins = 1
+qdscore_bins = 36
+
+queries = ["best", "coverage", "qd-scores", "avg-quality"]
+query = queries[query_index]
+
+print()
 if algorithm in ["gp", "mtc", "mti", "qdpy", "ga"]:
-    drawLineGraph(experiment, objective, algorithm, repertoire, query, generations, csv, max_bins, runs)
+    drawLineGraph(experiment, objective, algorithm, repertoire, query, generations, csv, coverage_bins, qdscore_bins, runs)
 else:
     print("Algorithm not recognised")
+print()
