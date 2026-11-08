@@ -8,6 +8,7 @@ from operator import mul
 
 import numpy as np
 import math
+import os
 import re
 import statistics
 import subprocess
@@ -29,6 +30,26 @@ from utilities import Utilities
 
 class Chromosome():
 
+    def uses_temp_files(func):
+        def wrapper(instance):
+
+            instance.params.makePaths()
+            print(instance.params.local_path)
+
+            result = func(instance)
+
+            chromosome_path = instance.params.local_path+"/chromosome"+str(instance.params.deapSeed)+".txt"
+            result_path = instance.params.local_path+"/result"+str(instance.params.deapSeed)+".txt"
+            seed_path = instance.params.local_path+"/seed"+str(instance.params.deapSeed)+".txt"
+
+            if os.path.exists(seed_path): os.remove(seed_path)
+            if os.path.exists(chromosome_path): os.remove(chromosome_path)
+            if os.path.exists(result_path): os.remove(result_path)
+            instance.params.deleteTempFiles()
+
+            return result
+        return wrapper
+
     def __init__(self, params):
 
         self.params = params
@@ -43,6 +64,7 @@ class Chromosome():
         self.y = 0
         self.z = 0
         self.threads = 8
+        self.verbose = True
         self.save = False
 
         self.configure()
@@ -62,8 +84,6 @@ class Chromosome():
 
         if not self.utilities.checkContainerSize():
             return
-
-        self.params.makePaths()
 
         repertoire_path = self.params.shared_path+"/ga/"+self.params.experiments[1]+"/foraging"
         repertoire_file = repertoire_path+"/foraging-"+str(self.params.src_bins[0])+"-bins.txt"
@@ -202,7 +222,8 @@ class Chromosome():
 
         return chromosomes
 
-    def allChromosomeContributions(self, verbose = True):
+    @uses_temp_files
+    def allChromosomeContributions(self):
 
         swarms = self.getSwarms()
         if len(swarms) == 0:
@@ -215,17 +236,17 @@ class Chromosome():
                     self.x = x
                     self.y = y
                     self.z = z
-                    cancelled = self.chromosomeContributions(swarms, verbose)
+                    cancelled = self.chromosomeContributions(swarms)
                     if cancelled: break
                 if cancelled: break
             if cancelled: break
 
-    def chromosomeContributions(self, swarms, verbose = True):
+    def chromosomeContributions(self, swarms):
 
         location = tuple((self.x, self.y, self.z))
 
         self.utilities.saveConfigurationFile()
-        with open(self.params.local_path+"/seed1.txt", "w") as f:
+        with open(self.params.local_path+"/seed"+str(self.params.deapSeed)+".txt", "w") as f:
             f.write("1\n0.2")
 
         num_robots = self.params.sqrt_robots * self.params.sqrt_robots
@@ -235,7 +256,7 @@ class Chromosome():
         for i in range(num_scores):
             aggregated.append([])
 
-        if verbose:
+        if self.verbose:
             print("\nLooking for "+str(location)+"\n")
 
         seed = self.seed - 1
@@ -252,17 +273,17 @@ class Chromosome():
 
             if len(positions) > 0:
 
-                if verbose:
+                if self.verbose:
                     print("Seed "+str(i+1)+"\n")
                     for position in positions:
                         print("result "+str(position))
                     print()
 
                 trees = self.getTrees(swarms, i+1)
-                with open(self.params.local_path+"/chromosome1.txt", "w") as f:
+                with open(self.params.local_path+"/chromosome"+str(self.params.deapSeed)+".txt", "w") as f:
                     f.write(trees)
 
-                subprocess.call(["/bin/bash", "./headless", "1", self.params.local_path])
+                subprocess.call(["/bin/bash", "./headless", str(self.params.deapSeed), self.params.local_path])
 
                 scores = {}
                 for j in range(num_scores):
@@ -270,7 +291,7 @@ class Chromosome():
                     for k in range(num_robots):
                         scores[j].append([])
 
-                with open(self.params.local_path+"/result1.txt", "r") as f:
+                with open(self.params.local_path+"/result"+str(self.params.deapSeed)+".txt", "r") as f:
                     for line in f:
 
                         first = line[0:line.find(" ")]
@@ -291,7 +312,7 @@ class Chromosome():
                                     scores[score_index][robotId].append(float(lines[index]))
                                 score_index += 1
 
-                if verbose:
+                if self.verbose:
                     for robot_id in range(num_robots):
                         if robot_id in positions:
                             print("Robot "+str(robot_id))
@@ -305,7 +326,7 @@ class Chromosome():
                         if robot_id in positions:
                             aggregated[feature_index].append(statistics.median(feature[robot_id]))
 
-                if verbose:
+                if self.verbose:
                     for position_id in range(len(positions)):
                         robot_scores = []
                         for feature in aggregated:
@@ -318,7 +339,7 @@ class Chromosome():
                         return True
 
         if len(aggregated[0]) == 0:
-            if verbose:
+            if self.verbose:
                 print("Not found")
             return False
 
@@ -470,6 +491,7 @@ class Chromosome():
                     if count_pos > 0:
                         print(output)
 
+    @uses_temp_files
     def evaluateSwarm(self):
 
         swarms = self.getSwarms()
@@ -500,8 +522,7 @@ class Chromosome():
             print(output)
             print()
 
-        self.params.deleteTempFiles()
-
+    @uses_temp_files
     def evaluateTree(self):
 
         index = tuple([self.x,self.y,self.z])
@@ -547,8 +568,7 @@ class Chromosome():
             print(output)
         print()
 
-        self.params.deleteTempFiles()
-
+    @uses_temp_files
     def evaluateTrees(self):
 
         primitivetree = gp.PrimitiveTree([])
@@ -576,8 +596,7 @@ class Chromosome():
             print()
             print(output)
 
-        self.params.deleteTempFiles()
-
+    @uses_temp_files
     def evaluateBaselineTrees(self):
 
         trees = self.getBaselineTrees()
@@ -607,8 +626,6 @@ class Chromosome():
                 output += "\n"
             print(output)
             print()
-
-        self.params.deleteTempFiles()
 
     def getMeanFitnessFromTraining(self):
 
@@ -766,19 +783,21 @@ class Chromosome():
         csv_headers = "Objective,,"+str(self.params.generations)+"\n"
         csv_prefix = "foraging,"
 
-        # with open(csv_file, "w") as f:
-            # f.write(csv_headers)
-            # for i in range(len(unseen)):
-                # for j in range(len(unseen[i])):
-                    # f.write(csv_prefix+","+str(unseen[i][j])+"\n")
+        if self.save:
+            with open(csv_file, "w") as f:
+                f.write(csv_headers)
+                for i in range(len(unseen)):
+                    for j in range(len(unseen[i])):
+                        f.write(csv_prefix+","+str(unseen[i][j])+"\n")
+            print("\nWriting to: "+csv_file+"\n")
 
-        # csv = csv_headers
-        # for deap_seed in unseen:
-            # for argos_seed in deap_seed:
-                # csv += csv_prefix+","+str(argos_seed)+"\n"
-        # print(csv)
-
-        print("\nCSV file: "+csv_file+"\n")
+        else:
+            # csv = csv_headers
+            # for deap_seed in unseen:
+                # for argos_seed in deap_seed:
+                    # csv += csv_prefix+","+str(argos_seed)+"\n"
+            # print(csv)
+            print("\nCSV file: "+csv_file+"\n")
 
     def readEvaluationOutput(self):
 
@@ -952,7 +971,9 @@ class Chromosome():
         # self.flattenFitnessScores(src)
 
         bins = self.params.src_bins
-        if bins[0]   <= 5:  bin_size_inches = 0.8
+        if bins[0]   <= 3:  bin_size_inches = 1.0
+        elif bins[0] <= 5:  bin_size_inches = 0.8
+        elif bins[0] <= 6:  bin_size_inches = 0.5
         elif bins[0] <= 9:  bin_size_inches = 0.4
         elif bins[0] <= 16: bin_size_inches = 0.2
         elif bins[0] <= 24: bin_size_inches = 0.133
@@ -996,7 +1017,7 @@ class Chromosome():
             vertical_bins_total = reduce(mul, vertical_bins, 1)
             vertical_bins_total *= len(all_data)
 
-            if self.params.src_bins[0] == 4:
+            if self.params.src_bins[0] <= 4:
                 figure_size = [1.5 + horizontal_bins_total * bin_size_inches, 0.5 + vertical_bins_total * bin_size_inches]
             else:
                 figure_size = [1.5 + horizontal_bins_total * bin_size_inches, 0.8 + vertical_bins_total * bin_size_inches]
@@ -1095,9 +1116,17 @@ class Chromosome():
 
     def drawColourBar(self, fig, ax, cax, figure_size):
 
-        if self.params.src_bins[0] < 8:
+        if self.params.src_bins[0] < 4:
             fig.subplots_adjust(right=0.80, wspace=0.20)
             colour_bar_axes = fig.add_axes([0.86, 0.1, 0.06, 0.8])
+
+        elif self.params.src_bins[0] < 6:
+            fig.subplots_adjust(right=0.88, wspace=0.20)
+            colour_bar_axes = fig.add_axes([0.92, 0.1, 0.04, 0.8])
+
+        elif self.params.src_bins[0] < 8:
+            fig.subplots_adjust(right=0.88, wspace=0.20)
+            colour_bar_axes = fig.add_axes([0.92, 0.1, 0.03, 0.8])
 
         elif self.params.src_bins[0] < 16:
             fig.subplots_adjust(right=0.88, wspace=0.20)
@@ -1159,6 +1188,9 @@ class Chromosome():
 
                 if len(data) > 0 and data[0] == "threads":
                     self.threads = int(data[1])
+
+                if len(data) > 0 and data[0] == "verbose":
+                    self.verbose = False if data[1] == "False" else True
 
                 if len(data) > 0 and data[0] == "save":
                     self.save = True if data[1] == "True" else False

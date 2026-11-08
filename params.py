@@ -223,7 +223,9 @@ class eaParams():
 
         self.console("\nPath: "+self.path())
 
-        self.local_path += "/"+str(self.deapSeed)
+        if not self.local_path.endswith("/"+str(self.deapSeed)):
+            self.local_path += "/"+str(self.deapSeed)
+
         Path(self.local_path+"/").mkdir(parents=False, exist_ok=True)
 
         if self.saveOutput or self.saveCSV or self.saveCheckpoint or self.saveContainer:
