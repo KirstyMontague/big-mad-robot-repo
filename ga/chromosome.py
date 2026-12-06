@@ -56,6 +56,8 @@ class Chromosome():
         self.params.is_qdpy = True
         self.params.using_repertoire = False
 
+        self.csv_path = "./"+self.params.project
+
         self.queries = []
         self.seed = 1
         self.start = 1
@@ -85,22 +87,8 @@ class Chromosome():
         if not self.utilities.checkContainerSize():
             return
 
-        repertoire_path = self.params.shared_path+"/ga/"+self.params.experiments[1]+"/foraging"
-        repertoire_file = repertoire_path+"/foraging-"+str(self.params.src_bins[0])+"-bins.txt"
-
-        self.repertoire = self.utilities.createContainer(self.params.src_bins,
-                                                         self.params.src_domain,
-                                                         self.params.max_items_per_bin)
-
-        try:
-            self.params.console("\nReading from "+repertoire_file)
-            self.utilities.updateContainerFromString(self.redundancy, self.gp_toolbox,
-                                                     self.repertoire, repertoire_file,
-                                                     2000, 0, 0)
-
-        except FileNotFoundError as e:
-            self.params.cancelled = True
-            print("\n"+str(e)+"\n")
+        self.repertoire = self.loadSourceRepertoire()
+        if self.params.cancelled:
             return
 
         self.params.console("")
@@ -126,6 +114,28 @@ class Chromosome():
                     max_per_axis[i] = index[i]
         print("max per axis "+str(max_per_axis)+"\n")
 
+    def loadSourceRepertoire(self):
+
+        repertoire_path = self.params.shared_path+"/ga/"+self.params.experiments[1]+"/foraging"
+        repertoire_file = repertoire_path+"/foraging-"+str(self.params.src_bins[0])+"-bins.txt"
+
+        repertoire = self.utilities.createContainer(self.params.src_bins,
+                                                         self.params.src_domain,
+                                                         self.params.max_items_per_bin)
+
+        try:
+            self.params.console("\nReading from "+repertoire_file)
+            self.utilities.updateContainerFromString(self.redundancy, self.gp_toolbox,
+                                                     repertoire, repertoire_file,
+                                                     2000, 0, 0)
+
+        except FileNotFoundError as e:
+            self.params.cancelled = True
+            print("\n"+str(e)+"\n")
+            return
+
+        return repertoire
+
     def getChromomesFromCSV(self, filename):
 
         print("Loading from: "+filename+"\n")
@@ -145,9 +155,41 @@ class Chromosome():
         except FileNotFoundError as e:
             self.params.cancelled = True
             print(str(e)+"\n")
-            return
+            return None
 
         return chromosomes
+
+    def getFitnessFromCSV(self, filename):
+
+        print("Loading from: "+filename+"\n")
+
+        try:
+            with open(filename, "r") as f:
+
+                index = -1
+                fitness = []
+
+                for line in f:
+
+                    data = []
+                    sections = line.split("\"")
+                    columns = sections[0].split(",")
+
+                    if columns[0] in ["Type", "Objective", "Time"]:
+                        for i in range(0, len(columns)):
+                            if columns[i] == str(self.params.generations):
+                                index = i
+
+                    elif columns[0] not in ["Type", "Objective", "Time"] and index != -1:
+                        fitness.append(columns[index])
+
+
+        except FileNotFoundError as e:
+            self.params.cancelled = True
+            print(str(e)+"\n")
+            return None
+
+        return fitness
 
     def getSwarms(self):
 
@@ -356,20 +398,79 @@ class Chromosome():
 
         return False
 
-    def chromosomePositions(self):
+    def allChromosomePositions(self):
+
+        csv_file = self.csv_path+"/"+self.params.experiments[2]+"/positions-"+str(self.params.src_bins[0])+"-bins.csv"
+        aggregated_file = self.csv_path+"/positions.csv"
 
         swarms = self.getSwarms()
 
-        csv = ""
+        csv = "index,occurrences,positions,max,max/occurrences,max-min\n"
+
+        total_indexes = 0
+        total_occurrences = 0
+        total_concentration = 0
 
         for x in range(self.repertoire.nb_bins[0]):
             for y in range(self.repertoire.nb_bins[1]):
                 for z in range(self.repertoire.nb_bins[2]):
-                    csv += self.chromosomePosition(swarms, x,y,z)
+                    columns = self.chromosomePositions(swarms, x,y,z)
+                    if columns is not None:
+
+                        # Concentration is calculated using the actual number of occurrences of the
+                        # most prolific index in a given position minus the minimum possible number of
+                        # occurrences. The minimum is divided by 9 because there are 9 positions in the
+                        # chromosomes and rounded up because if there's a remainder then the minimum
+                        # needs incremented. Eg if there are 10 occurrences then the minimum can't be less
+                        # than 2. Subtract from the actual maximum occurrences to calculate the excess.
+
+                        percentage = ((columns["max_one_location"] / columns["occurrences"]) * 100)
+                        concentration = columns["max_one_location"] - (math.ceil(columns["occurrences"] / 9))
+
+                        csv += columns["index"]+","
+                        csv += str(columns["occurrences"])+","
+                        csv += str(columns["num_positions"])+","
+                        csv += str(columns["max_one_location"])+","
+                        csv += str("%.2f" % percentage)+","
+                        csv += str(concentration)+"\n"
+
+                        total_indexes += 1
+                        total_occurrences += columns["occurrences"]
+                        total_concentration += concentration
+
+        if total_occurrences != 270:
+            print("Error: total != 270")
+            return
 
         print(csv)
 
-    def chromosomePosition(self, swarms, x, y, z):
+        append = ""
+        if not os.path.exists(aggregated_file):
+            append += "source,intermediate,destination,bins,size,indexes used,concentration,normalised\n"
+
+        append += self.params.experiments[0]+","
+        append += self.params.experiments[1]+","
+        append += self.params.experiments[2]+","
+        append += str(self.params.src_bins[0])+","
+        append += str(len(self.repertoire.values()))+","
+        append += str(total_indexes)+","
+        append += str(total_concentration)+","
+        append += str(total_concentration / total_indexes)+"\n"
+
+        print(append)
+
+        if self.save:
+            print("Writing to "+aggregated_file)
+            with open(aggregated_file, "a") as f:
+                f.write(append)
+            print("Writing to "+csv_file)
+            with open(csv_file, "w") as f:
+                f.write(csv)
+        else:
+            print("Output file "+aggregated_file)
+            print("Output file "+csv_file)
+
+    def chromosomePositions(self, swarms, x, y, z):
 
         if len(swarms) == 0:
             return
@@ -387,12 +488,15 @@ class Chromosome():
 
         if occurrences > 0:
             unique, qty = np.unique(positions, return_counts=True)
-            occurrences = str(len(positions))
-            num_positions = str(len(set(positions)))
-            max_one_location = str(np.max(qty))
-            return index+","+occurrences+","+num_positions+","+max_one_location+"\n"
+            columns = {
+                "index" : index,
+                "occurrences" : len(positions),
+                "num_positions" : len(set(positions)),
+                "max_one_location" : np.max(qty),
+            }
+            return columns
 
-        return ""
+        return None
 
     def printTreeFromRepertoire(self):
         index = tuple((self.x, self.y, self.z))
@@ -434,12 +538,17 @@ class Chromosome():
 
     def printRepertoireScores(self):
 
+        individuals = []
         for index, ind in self.repertoire.items():
             output = str(index)+" \t"
             output += str("%.6f" % ind.fitness.values)+" \t"
             for feature in ind.features:
                 output += str("%.6f" % feature)+" "
-            print(output)
+            individuals.append([index, output])
+
+        sorted_inds = sorted(individuals, key=lambda row: row[0])
+        for ind in sorted_inds:
+            print(ind[1])
 
     def heterogenousRepertoireContributions(self):
 
@@ -634,7 +743,7 @@ class Chromosome():
         query = "mean"
         bins = str(9)
 
-        filename = "./"+self.params.project+"/"
+        filename = self.csv_path+"/"+repertoire+"-then-"+results+"-fitness/"
         if self.params.project == "heterogeneous_genetic_algorithm":
             filename += repertoire+"-then-"+results+"-argos-seeds-"+bins+"-bins-"+query+"-fitness.txt"
         else:
@@ -668,7 +777,7 @@ class Chromosome():
         query = "mean"
         bins = str(8)
 
-        filename = "./"+self.params.project+"/"
+        filename = self.csv_path+"/"+repertoire+"-then-"+results+"-fitness/"
         if self.params.project == "heterogeneous_genetic_algorithm":
             filename += repertoire+"-then-"+results+"-argos-seeds-"+bins+"-bins-"+query+"-fitness.txt"
         else:
@@ -740,7 +849,7 @@ class Chromosome():
         experiment_index = 2 if self.params.project == "heterogeneous_genetic_algorithm" else 0
         experiment = self.params.experiments[experiment_index]
 
-        filename = "./"+self.params.project+"/"+experiment+"/"+experiment+"-"+arena
+        filename = self.csv_path+"/"+experiment+"/"+experiment+"-"+arena
         if self.params.project == "heterogeneous_genetic_algorithm":
             filename += "-bins-"+bins
         filename += ".txt"
@@ -806,7 +915,7 @@ class Chromosome():
         query = "median"
         bins = str(9)
 
-        filename = "./"+self.params.project+"/"
+        filename = self.csv_path+"/"+repertoire+"-then-"+results+"-fitness/"
         if self.params.project == "heterogeneous_genetic_algorithm":
             filename += repertoire+"-then-"+results+"-argos-seeds-"+bins+"-bins-"+query+"-fitness.txt"
         else:
@@ -853,7 +962,7 @@ class Chromosome():
         query = "mean"
         bins = str(4)
 
-        filename = "./"+self.params.project+"/"
+        filename = self.csv_path+"/"+repertoire+"-then-"+results+"-fitness/"
         if self.params.project == "heterogeneous_genetic_algorithm":
             filename += repertoire+"-then-"+results+"-argos-seeds-"+bins+"-bins-"+query+"-fitness.txt"
         else:
@@ -923,13 +1032,87 @@ class Chromosome():
             ind.fitness.values = fit[0]
             ind.features = fit[1]
 
+    def distinctHeterogeneousScores(self):
+
+        bins_list = [3,4,6,9,12,18]
+        all_scores = []
+
+        for bins in bins_list:
+
+            self.params.src_bins = [bins, bins, bins]
+
+            csv_path = self.params.input_path+"/ga/"+self.params.experiments[2]+"/foraging"
+            csv_file = csv_path+"/bins-"+str(bins)+"/best"+str(self.params.generations)+".csv"
+
+            fitness = self.getFitnessFromCSV(csv_file)
+            all_scores = all_scores + fitness
+
+            fitness = set(fitness)
+
+            print(fitness)
+            print(len(fitness))
+            print()
+
+        print(set(all_scores))
+
+    def heterogeneityStats(self):
+
+        bins_list = [3,4,6,9,12,18]
+        stats = {}
+
+        for bins in bins_list:
+
+            self.params.src_bins = [bins, bins, bins]
+            src_repertoire = self.loadSourceRepertoire()
+
+            swarms = self.getSwarms()
+
+            container = self.utilities.createContainer(self.params.src_bins, self.params.features_domain, 1)
+
+            for swarm in swarms:
+                for ind in swarm:
+                    if tuple(ind) in container.container:
+                        container.container[tuple(ind)] += 1
+                    else:
+                        container.container[tuple(ind)] = 1
+
+            max_total = 0
+            for index, total in container.items():
+                if total > max_total:
+                    max_total = total
+
+            max_distinct = 270 if len(src_repertoire.values()) > 270 else len(src_repertoire.values())
+
+            repertoire_size = len(src_repertoire.values())
+            equal_representation = 270 / repertoire_size
+            most_prolific_total = max_total
+            most_prolific_percent = 100 * (max_total / 270)
+            distinct_total = len(container.values())
+            distinct_percent = 100 * (len(container.values()) / max_distinct)
+
+            stats[bins] = {
+                "bins" :             "$"+str(bins)+"^3$",
+                "size" :             str(repertoire_size),
+                "equal" :            str("%.2f" % equal_representation),
+                "prolific_total" :   str(most_prolific_total),
+                "prolific_percent" : str("%.2f" % most_prolific_percent)+"\%",
+                "distinct_total" :   str(distinct_total),
+                "distinct_percent" : str("%.2f" % distinct_percent)+"\%"
+            }
+
+        print()
+
+        for key, value in stats[bins_list[0]].items():
+            line = ""
+            for bins in bins_list:
+                line += stats[bins][key]+" & "
+            print(line[0:-3]+" \\\\")
+
     def heterogeneity(self):
 
         swarms = self.getSwarms()
 
-        # 270 = maximum possible occurences for 9 individuals and 30 seeds
-        domain = [[0,270],[0,270],[0,270]]
-        container = self.utilities.createContainer(self.params.src_bins, domain, 1)
+        container = self.utilities.createContainer(self.params.src_bins, self.params.features_domain, 1)
 
         for swarm in swarms:
             for ind in swarm:
@@ -995,7 +1178,9 @@ class Chromosome():
         bins = all_data[0].shape
 
         sections = []
-        sections.append({"start" : 0, "end" : 2, "interval" : 1})
+        max_index = max([key[0] for key, value in self.repertoire.items()])
+        end_index = max_index + 1 if max_index < 6 else 6
+        sections.append({"start" : 0, "end" : end_index, "interval" : 1})
 
         count = 0
         for section in sections:
@@ -1047,10 +1232,13 @@ class Chromosome():
             plt.tight_layout()
             self.drawColourBar(fig, ax, cax, figure_size)
 
-            filename = "../charts/heatmaps/temp-"
+            filename = "../charts/heatmaps/"+self.params.experiments[2]+"/"
             filename += output_type+"-"+str(self.params.src_bins[0])
-            if len(sections) > 1: filename += "-"+str(count)
-            if self.params.bias != -1: filename += "-bias-"+self.params.bias
+            if len(sections) > 1:
+                filename += "-"+str(count)
+            if self.params.bias != -1:
+                filename += "-bias-"+self.params.bias
+
             filename += ".png"
             print(filename)
 
@@ -1207,7 +1395,7 @@ def main():
     if not params.cancelled:
 
         if "positions" in chromosome.queries:
-            chromosome.chromosomePositions()
+            chromosome.allChromosomePositions()
 
         if "trees" in chromosome.queries:
             chromosome.printTrees()
@@ -1220,6 +1408,12 @@ def main():
 
         if "contributions" in chromosome.queries:
             chromosome.allChromosomeContributions()
+
+        if "distinct_scores" in chromosome.queries:
+            chromosome.distinctHeterogeneousScores()
+
+        if "heterogeneity_stats" in chromosome.queries:
+            chromosome.heterogeneityStats()
 
         if "heterogeneity" in chromosome.queries:
             chromosome.heterogeneity()
